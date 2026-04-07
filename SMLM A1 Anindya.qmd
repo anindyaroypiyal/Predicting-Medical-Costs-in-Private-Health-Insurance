@@ -83,13 +83,13 @@ nrow(health_pos) # Out of 25,000 how many claim positive expense
 
 ### Part (a): Data Splitting
 
-1\) Set seed
+**1) Set seed**
 
 ```{r}
 set.seed(48838101) # For reproducibility 
 ```
 
-2\) 80-20 train-test split
+**2) 80-20 train-test split**
 
 ```{r}
 data_split <- initial_split(health_pos,
@@ -102,7 +102,7 @@ test_data <- testing(data_split)
 
 Using initial_split(), I split the train and test data 80-20, stratifying by expense. Stratification guarantees that the response variable distributions in both the training and test sets are similar, which is essential given the significant skewness of medical expenses. Without stratification, the test set may contain predominantly low- or high-cost situations, resulting in biased performance estimations.
 
-3\) 10-fold-cross-validation object
+**3) 10-fold-cross-validation object**
 
 ```{r}
 cv_folds <- vfold_cv(train_data,
