@@ -1,0 +1,114 @@
+---
+title: "COMP8107 Assignment 1 Session 1 2026"
+author: "Anindya Roy Piyal (48838101)"
+date: "05 April 2026"
+format: pdf
+editor: visual
+execute: 
+  warning: false
+  message: false
+---
+
+# Predicting Medical Costs in Private Health Insurance
+
+VitalCover is a major private health insurer operating across Australia’s diverse population centres – from high-density metropolitan areas to remote regional communities. With over eight million members, the company faces a critical challenge: accurately estimating individual annual medical claim expenses to set fair premiums, manage financial reserves, and identify members who may benefit from preventive care programmes.
+
+To support this goal, VitalCover has assembled a rich dataset of 25,000 policyholders, each representing an insured individual and their total annual medical claim expenses (expenses) – the aggregate cost of all claims billed to the health plan within a single calendar year.
+
+## Task: Modelling Positive Medical Claim Expenses
+
+Int his analysis, we concentrate on modelling positive claim expenses. This reduces the problem to a regression task with a strictly positive, right-skewed response, allowing us to identify the drivers of claim severity while abstracting from claim occurrence.
+
+By focusing on nonzero claims, we can uncover how lifestyle behaviors and demographics influence the magnitude of medical costs. These insights will help VitalCover refine risk stratification, set equitable premiums, and design more targeted wellness interventions.
+
+### Part (a): Data Loading
+
+Initially we will load the necessary packages:
+
+```{r}
+# Load libraries
+library(tidyverse)
+library(tidymodels)
+library(skimr)
+library(janitor)
+```
+
+**1) Load the Dataset**
+
+```{r}
+health <- read_csv("Health Insurance Data.csv")
+```
+
+**2) Examine Structure**
+
+```{r}
+glimpse(health)
+summary(health)
+skimr::skim(health)
+```
+
+**3) Convert categorical variables to factors and order levels**
+
+```{r}
+# Coverting catergorical variables
+health <- health %>%
+  mutate(
+    region = factor(region),
+    plan_type = factor(plan_type,
+                       levels = c("basic", "bronze", "silver", "gold"),
+                       ordered = TRUE)
+  )
+
+levels(health$plan_type)
+table(health$region)
+
+```
+
+**4) Filter positive expenses**
+
+```{r}
+health_pos <- health %>%
+  filter(expenses > 0)
+
+summary(health_pos$expenses)
+nrow(health_pos) # Out of 25,000 how many claim positive expense
+```
+
+**5) Comment on each step**
+
+1.  Loading the data: I imported healthinsurance.csv with read_csv(), which reads the dataset as a tibble while preserving variable types.\
+2.  Inspecting structure: Inspecting the structure of the dataset, I identified 9 numeric variables (e.g., age, bmi, daily_steps, expenses) and 2 categorical variables (e.g., region, plan_type) I checked variable types, ranges, and general data quality using glimpse(), summary(), and skim() functions. This step ensures that subsequent preprocessing decisions are proper. \
+3.  Converting factors: I transformed region and plan_type into factors. For plan_type, I used an ordinal structure (basic \< bronze \< silver \< gold) to represent increasing coverage levels, which may correspond to rising predicted expenses.\
+4.  Filtering positive expenses: Since we are modelling claim severity (positive expenses only), I filtered out observations with expenses == 0, retaining only policyholders with strictly positive annual medical claim expenses. I found out there are 4910 policyholders in this updated set.
+
+### Part (a): Data Splitting
+
+1\) Set seed
+
+```{r}
+set.seed(48838101) # For reproducibility 
+```
+
+2\) 80-20 train-test split
+
+```{r}
+data_split <- initial_split(health_pos,
+                              prop = 0.80,
+                              strata = expenses
+                            )
+train_data <- training(data_split)
+test_data <- testing(data_split)
+```
+
+Using initial_split(), I split the train and test data 80-20, stratifying by expense. Stratification guarantees that the response variable distributions in both the training and test sets are similar, which is essential given the significant skewness of medical expenses. Without stratification, the test set may contain predominantly low- or high-cost situations, resulting in biased performance estimations.
+
+3\) 10-fold-cross-validation object
+
+```{r}
+cv_folds <- vfold_cv(train_data,
+                     v = 10,
+                     strata = expenses
+                     )
+```
+
+I used vfold_cv() to create a 10-fold cross-validation object with expenses stratification to ensure balanced distributions across folds. This ensures that performance estimations are reliable and consistent during hyperparameter adjustment.
