@@ -81,7 +81,7 @@ nrow(health_pos) # Out of 25,000 how many claim positive expense
 3.  Converting factors: I transformed region and plan_type into factors. For plan_type, I used an ordinal structure (basic \< bronze \< silver \< gold) to represent increasing coverage levels, which may correspond to rising predicted expenses.\
 4.  Filtering positive expenses: Since we are modelling claim severity (positive expenses only), I filtered out observations with expenses == 0, retaining only policyholders with strictly positive annual medical claim expenses. I found out there are 4910 policyholders in this updated set.
 
-### Part (a): Data Splitting
+### Part (b): Data Splitting
 
 **1) Set seed**
 
@@ -112,3 +112,49 @@ cv_folds <- vfold_cv(train_data,
 ```
 
 I used vfold_cv() to create a 10-fold cross-validation object with expenses stratification to ensure balanced distributions across folds. This ensures that performance estimations are reliable and consistent during hyperparameter adjustment.
+
+### Part (c): Exploratory Data Analysis (EDA)
+
+**1) Missing Values:**
+
+```{r}
+colSums(is.na(train_data))
+skimr::skim(train_data)
+```
+
+To determine missing data, I analyzed the training dataset with functions like colSums(is.na()), summary(), and skim(). This allowed me to determine the number of missing entries for each variable. \
+\
+According to this assessment, there were no missing values in any of the variables in the training dataset. All observations contained complete information.\
+\
+There is no need to explicitly handle missing data prior to modeling. This is helpful because it eliminates the need to make extra assumptions about the missing data mechanism (e.g., MCAR, MAR) and guarantees that all observations may be used in model training and evaluation.
+
+If there were missing values, reasonable strategies might include:\
+• Numeric variables: mean, median, or model-based imputation.\
+• Categorical variables: mode imputation or adding a "Unknown" category.
+
+**2) Rare factor levels in categorical variables**
+
+```{r}
+train_data %>% 
+  count(region)
+
+train_data %>% 
+  count(plan_type)
+
+```
+
+I investigated the frequency of each factor level. All levels of region and plan_type had enough observations, and no level was uncommon enough to require merging.
+
+\
+Because no factor level had a very low frequency (less than 1-2% of the total training sample), there was no compelling reason to combine or collapse levels. Maintaining the original categories ensures interpretability.
+
+\
+If there were extremely rare levels, merging them with related categories may be justified as:
+
+\
+• Avoid using unstable parameter estimates in regression-type models.\
+• Reduce the likelihood of overfitting to small subgroups.\
+• Increase the reliability of cross-validation performance estimations.
+
+\
+In this example, the existing factor structure is adequate, hence no merge was required.
