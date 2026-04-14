@@ -158,3 +158,96 @@ If there were extremely rare levels, merging them with related categories may be
 
 \
 In this example, the existing factor structure is adequate, hence no merge was required.
+
+**3) Distribution of response variable**
+
+```{r}
+ggplot(train_data, aes(expenses)) +
+  geom_histogram(bins = 40, fill = "darkred") +
+  scale_x_continuous(labels = scales::comma)
+
+ggplot(train_data, aes(x = expenses)) +
+  geom_density(fill = "blue", alpha = 0.5)
+
+```
+
+The response variable expenses represent the annual medical claim expenses for policyholders who file positive claims. I analyzed its distribution using histograms and density charts.
+
+\
+The main characteristics of the distribution are:
+
+-   Strictly positive: All numbers are more than zero, reflecting the emphasis on claim severity.
+
+-   Strong right skew: Most policyholders have low to moderate spending, while a tiny percentage have very high costs, resulting in a long right tail.
+
+-   Heavy-tailed behavior: The existence of high-cost outliers is common in medical cost data, when a tiny fraction of individuals account for a significant portion of overall expenditure.
+
+\
+This shape is crucial when considering transformations and modeling approaches in Part (d).
+
+Regularized regression:\
+If we fit a linear model on the original expense scale, the severe skewness and heteroscedasticity (rising variance as expenses increase) may violate the standard linear regression assumptions (roughly normal residuals, constant variance). A log transformation of expenses can help:
+
+-   Stabilize variance.
+
+-   Limit the impact of extreme high-cost scenarios.
+
+-   Improve predictor-response linearity.
+
+\
+K-Nearest Neighbor (KNN) Regression:\
+KNN is non-parametric and makes no assumptions about the response's normality. It can, in theory, tolerate skewed results. However, extreme values can still influence RMSE, and a log transformation may improve performance by lowering the scale differences between ordinary and extreme cases.
+
+Random Forest Regression:\
+Random forests are non-parametric and resistant to skewness and outliers. They can model complex, non-linear connections without transforming the response. However, while altering the response can occasionally increase performance or interpretability, it is not always necessary.\
+\
+To put it simply, the answer is strongly right-skewed, and a log transformation is especially useful for models that rely on residual normality (e.g., linear/regularized regression). The transformation is optional for KNN and random forest, although it can still be used to compare models.
+
+**4) Relationships among numerical predictors**
+
+```{r}
+num_vars <- train_data %>% 
+  select(age, bmi, daily_steps, expenses)
+
+GGally::ggpairs(num_vars)
+
+```
+
+**Relationships among the numerical predictors**
+
+The correlations between the predictors are all extremely low, indicating that there are no meaningful linear relationships. The values are quite near to zero, and the scatterplots show that the dots form hazy clouds with no clear pattern. This informs us:\
+• The numerical predictors exhibit no multicollinearity.\
+• Each variable adds unique information on the policyholder's health or behaviours.\
+• Dimensionality reduction (e.g., PCA) and variable elimination are unnecessary.\
+This is perfect for models such as regularized regression, where correlated predictors can confound coefficient interpretation, and distance-based models like KNN, where correlated variables can distort distance calculations.
+
+**Relationships between numerical predictors and the response (expenses)**
+
+From the graph we can see that the correlations are small but directionally meaningful. Even though the correlations are not large, they are statistically significant and clinically meaningful. In predictive modelling, especially with non-linear models (RF, KNN), even weak linear correlations can translate into useful predictive signals when combined with other variables. Thus, age, bmi, and daily_steps are all promising predictors for claim severity.
+
+**Evidence of Multicollinearity**\
+There is no evidence of multicollinearity. All pairwise correlations between predictors are nearly zero. No predictor pair outperforms \|r\| = 0.1. Scatterplots contain no linear or curved relationships.\
+This means:\
+• Regularised regression will not penalise redundant predictors.\
+• Correlated variables will not cause distortions in KNN distances.\
+• Random forest splits will not favor redundant variables.\
+The numerical predictors are well-behaved and appropriate for use in all model classes in Part (d).
+
+The numerical predictors are independent, not redundant, and instructive. There is no need to delete or merge variables. Their weak but significant connections with expenses suggest that they will improve predictive performance, particularly when combined with strong other predictors (e.g., smoker, chronic disease).
+
+5\) Relationship between the response and categorical predictors
+
+```{r}
+ggplot(train_data, aes(region, expenses)) +
+  geom_boxplot()
+
+ggplot(train_data, aes(plan_type, expenses)) +
+  geom_boxplot()
+
+ggplot(train_data, aes(factor(smoker_ind), expenses)) +
+  geom_boxplot()
+
+ggplot(train_data, aes(factor(chronic_condition_ind), expenses)) +
+  geom_boxplot()
+
+```
