@@ -17,7 +17,7 @@ To support this goal, VitalCover has assembled a rich dataset of 25,000 policyho
 
 ## Task: Modelling Positive Medical Claim Expenses
 
-Int his analysis, we concentrate on modelling positive claim expenses. This reduces the problem to a regression task with a strictly positive, right-skewed response, allowing us to identify the drivers of claim severity while abstracting from claim occurrence.
+In this analysis, we concentrate on modelling positive claim expenses. This reduces the problem to a regression task with a strictly positive, right-skewed response, allowing us to identify the drivers of claim severity while abstracting from claim occurrence.
 
 By focusing on nonzero claims, we can uncover how lifestyle behaviors and demographics influence the magnitude of medical costs. These insights will help VitalCover refine risk stratification, set equitable premiums, and design more targeted wellness interventions.
 
@@ -235,7 +235,7 @@ The numerical predictors are well-behaved and appropriate for use in all model c
 
 The numerical predictors are independent, not redundant, and instructive. There is no need to delete or merge variables. Their weak but significant connections with expenses suggest that they will improve predictive performance, particularly when combined with strong other predictors (e.g., smoker, chronic disease).
 
-5\) Relationship between the response and categorical predictors
+**5) Relationship between the response and categorical predictors**
 
 ```{r}
 ggplot(train_data, aes(region, expenses)) +
@@ -251,3 +251,362 @@ ggplot(train_data, aes(factor(chronic_condition_ind), expenses)) +
   geom_boxplot()
 
 ```
+
+The boxplots demonstrate considerable disparities in expenditures across different categorical factors. Chronic condition status has the greatest impact: people with chronic conditions had significantly higher median expenses and a broader distribution, making this a highly predictive variable.
+
+Smoking status also results in larger and more extreme costs for smokers, demonstrating significant risk variation. Plan type shows a clear upward trend from basic to gold, with higher-tier plans associated with higher costs, most likely reflecting both increased coverage and usage. Regions show minor disparities, with metro, regional, and remote locations having comparable medians but slightly different spreads.
+
+Overall, chronic_condition_ind, smoker_ind, and plan_type are the most promising categorical predictors for modeling claim severity since they demonstrate a strong and interpretable distinction in expenditure distributions. The region contributes some variety but is relatively weaker.
+
+### Part (d): Model Development and Evaluation
+
+**A regularised regression**
+
+1\) Model specification
+
+```{r}
+# Elastic net via parnsnip
+elastic_spec <- 
+  linear_reg(
+    penalty = tune(), # strength of regularisation
+    mixture = tune()  # balance between L1 and L2; tune to serach for best values
+  ) %>% 
+  set_engine("glmnet")
+
+```
+
+2\) Preprocessing
+
+```{r}
+elastic_recipe <- 
+  recipe(expenses ~ ., data = train_data) %>% # for all training data
+  step_dummy(all_nominal_predictors()) %>% # dummy encode categorical variables
+  step_zv(all_predictors()) %>% # remove 0 variance predictors
+  step_normalize(all_numeric_predictors()) # standardise numeric predictors
+
+```
+
+3\) Workflow
+
+```{r}
+elastic_wf <- 
+  workflow() %>%
+  add_model(elastic_spec) %>%
+  add_recipe(elastic_recipe)
+
+```
+
+4\) Hyperparameter tuning
+
+```{r}
+# Grid
+elastic_grid <- 
+  grid_regular(
+    penalty(range = c(-4, 1)),  # log10 scale
+    mixture(range = c(0, 1)),
+    levels = 10
+  )
+# Tuning
+set.seed(48838101)
+
+elastic_tuned <- 
+  tune_grid(
+    elastic_wf,
+    resamples = cv_folds,
+    grid = elastic_grid,
+    metrics = metric_set(rmse)
+  )
+
+```
+
+A K-Nearest Neighbours (KNN)
+
+1\) Model specification
+
+```{r}
+knn_spec <- 
+  nearest_neighbor(
+    mode = "regression",
+    neighbors   = tune(), # no. of neighbour to average
+    dist_power  = tune(), # method of distance calculation
+    weight_func = tune()  # how functions are weighted
+  ) %>%
+  set_engine("kknn")
+
+```
+
+2\) Preprocessing
+
+```{r}
+knn_recipe <- 
+  recipe(expenses ~ ., data = train_data) %>% # for all training data
+  step_dummy(all_nominal_predictors()) %>% # dummy encode categorical variables
+  step_zv(all_predictors()) %>% # remove 0 variance predictors
+  step_normalize(all_numeric_predictors()) # standardise numeric predictors
+
+```
+
+3\) Workflow
+
+```{r}
+knn_wf <- 
+  workflow() %>%
+  add_model(knn_spec) %>%
+  add_recipe(knn_recipe)
+
+```
+
+4\) Hyperparameter tuning
+
+```{r}
+# Grid
+knn_grid <- 
+  grid_regular(
+    neighbors(range = c(3, 50)),
+    dist_power(range = c(1, 2)),
+    weight_func(values = c("rectangular", "triangular", "gaussian")),
+    levels = 5
+  )
+
+# Tune
+set.seed(48838101)
+
+knn_tuned <- 
+  tune_grid(
+    knn_wf,
+    resamples = cv_folds,
+    grid = knn_grid,
+    metrics = metric_set(rmse)
+  )
+
+```
+
+A Random Forest model
+
+1\) Model specification
+
+```{r}
+rf_spec <- 
+  rand_forest(
+    mtry  = tune(), # no. of predictors randomly sampled at each split
+    min_n = tune(), # minimum observations required to split a node
+    trees = tune()  # no. of trees in a forest
+  ) %>%
+  set_engine("ranger", importance = "impurity") %>%
+  set_mode("regression")
+```
+
+2\) Preprocessing
+
+```{r}
+rf_recipe <- 
+  recipe(expenses ~ ., data = train_data) %>%
+  step_dummy(all_nominal_predictors()) %>% # dummy encode categorical variables
+  step_zv(all_predictors()) # remove 0 variance predictors
+```
+
+3\) Workflow
+
+```{r}
+rf_wf <- 
+  workflow() %>%
+  add_model(rf_spec) %>%
+  add_recipe(rf_recipe)
+```
+
+4\) Hyperparameter tuning
+
+```{r}
+# grid
+set.seed(48838101)
+
+rf_grid <- 
+  grid_random(
+    mtry(range = c(2, 10)),
+    min_n(range = c(2, 20)),
+    trees(range = c(200, 1000)),
+    size = 60
+  )
+# tune
+rf_tuned <- 
+  tune_grid(
+    rf_wf,
+    resamples = cv_folds,
+    grid = rf_grid,
+    metrics = metric_set(rmse)
+  )
+```
+
+A XGBoost Regression
+
+1\) Model specification
+
+```{r}
+xgb_spec <- 
+  boost_tree(
+    trees = tune(),  # no. of boosting rounds
+    learn_rate = tune(), # how fast model learns
+    tree_depth = tune(), # complexity of each tree
+    loss_reduction = tune(), # min gain req to split
+    min_n = tune(),  # min samples per leaf
+    sample_size = tune() # subsampling rate
+  ) %>%
+  set_engine("xgboost") %>%
+  set_mode("regression")
+```
+
+2\) Preprocessing
+
+```{r}
+xgb_recipe <- 
+  recipe(expenses ~ ., data = train_data) %>% # all training data
+  step_dummy(all_nominal_predictors()) %>% # dummy encode categorical variables
+  step_zv(all_predictors()) # remove 0 variance predictors
+```
+
+3\) Workflow
+
+```{r}
+xgb_wf <- 
+  workflow() %>%
+  add_model(xgb_spec) %>%
+  add_recipe(xgb_recipe)
+```
+
+4\) Hyperparameter tuning
+
+```{r}
+# grid
+set.seed(48838101)
+
+xgb_grid <- 
+  grid_random(
+    trees(range = c(300, 1200)),
+    learn_rate(range = c(0.01, 0.3)),
+    tree_depth(range = c(3, 10)),
+    loss_reduction(range = c(0, 10)),
+    min_n(range = c(2, 20)),
+    sample_prop(range = c(0.5, 1)),
+    size = 60
+  )
+# tune
+xgb_tuned <- 
+  tune_grid(
+    xgb_wf,
+    resamples = cv_folds,
+    grid = xgb_grid,
+    metrics = metric_set(rmse)
+  )
+```
+
+Best RMSE
+
+```{r}
+show_best(elastic_tuned, metric = "rmse", n = 1)
+show_best(knn_tuned, metric = "rmse", n = 1)
+show_best(rf_tuned, metric = "rmse", n = 1)
+show_best(xgb_tuned, metric = "rmse", n = 1)
+
+```
+
+```{r}
+best_elastic <- select_best(elastic_tuned, metric = "rmse")
+best_knn     <- select_best(knn_tuned, metric = "rmse")
+best_rf      <- select_best(rf_tuned, metric = "rmse")
+best_xgb     <- select_best(xgb_tuned, metric = "rmse")
+
+print(best_elastic)
+print(best_knn)
+print(best_rf)
+print(best_xgb)
+```
+
+**Hyperparameter tuning explanation**
+
+To fine-tune each model, I performed 10-fold cross-validation on the training data. The training data was initially divided into ten equal-sized folds. The model was trained on nine folds of each fold before being tested on the remaining fold. This method was performed ten times, allowing each observation to serve as validation data once. The RMSE values from all folds were averaged to provide a reliable indication of model performance for each hyperparameter combination.
+
+A grid search was implemented to look into various hyperparameter settings. For each model, tidymodels trained multiple versions, one for each tuning grid combination (Elastic Net: 100 models, KNN: 75 models, Random Forest: 60 models, and XGBoost: 60 models). A total of 295 models were trained. The hyperparameters with the lowest cross-validated RMSE were chosen as the ideal values for each model.
+
+**Model Performances**
+
+Using select_best(metric = "rmse"), the optimal hyperparameters were:
+
+Elastic Net: penalty = 1e‑04, mixture = 0 (pure ridge regression)
+
+KNN: neighbors = 50, weight_func = gaussian, dist_power = 1 (Manhattan distance)
+
+Random Forest: mtry = 4, trees = 812, min_n = 18
+
+XGBoost: trees = 868, learn_rate = 1.110171, tree_depth = 8, loss_reduction = 207654680, min_n = 9, sample_size = 0.8552199
+
+Model Ranking by RMSE
+
+1\. Random Forest = 1707.032
+
+2\. Elastic Net = 1722.813
+
+3\. KNN = 1775.581
+
+4\. XGBoost = 1827.030
+
+Performance verdict\
+The Random Forest model excelled owing to its ability to capture complicated non-linear linkages and interactions with minimal preprocessing. Elastic Net worked well, indicating that the signal is mostly linear and can benefit from ridge-style regularization (mixture = 0). KNN performed moderately, but was hampered by its high dimensionality after dummy encoding and sensitivity to distance measurements. XGBoost, despite being a powerful boosting algorithm, performed poorly here, most likely because to the large dataset size and the difficulties of tweaking many interacting hyperparameters.\
+Overall, Random Forest outperforms other models in predicting claim severity in this dataset.
+
+### Part (e): Model Performance and Predictor Importance
+
+1\) Test set RMSE report
+
+```{r}
+final_rf <- finalize_workflow(rf_wf, best_rf)
+rf_lastfit <- last_fit(final_rf, data_split)
+collect_metrics(rf_lastfit)
+```
+
+The Random Forest model was chosen for Part (d) due to its lowest cross-validated RMSE (1707.032). To determine how well this model generalizes to new data, I fit it to the training set with the optimal hyperparameters and then tested its performance on the test set with last_fit().\
+The test RMSE was 1705.968, nearly identical to the cross-validated RMSE of 1707.032. \
+This very little difference implies that the model is fairly generalizable. The Random Forest's consistency in training-time cross-validation and test-set performance indicates that it did not overfit and maintains predictive accuracy across fresh observations. The 10-fold cross-validation process accurately estimated out-of-sample performance, as evidenced by the strong alignment.
+
+2\) Most important predictors
+
+```{r}
+rf_lastfit %>% 
+  extract_fit_parsnip() %>% 
+  vip::vip()
+```
+
+Impurity-based importance was used to determine variable importance in the final Random Forest model. The results demonstrate that BMI is the most influential predictor, accounting for the greatest reduction in node impurity across the forest. This is followed by chronic_condition_ind, which has a significant impact on medical expenses because chronic illnesses require more treatment. Age also ranks high, showing the predicted rise in medical costs among older policyholders.
+
+Other useful predictors are daily_steps, smoker_ind, and prev_claims_ind, which all capture behavioral or historical risk factors. Categorical variables such as region and plan_type are moderately important, but sleep_hours_ind contributes the least.\
+Overall, the model shows that physiological health markers (BMI, chronic diseases, age) and behavioral factors (smoking, exercise levels) are the most powerful predictors of claim expenses.
+
+3\) Comparison with EDA
+
+The variable importance results from the final Random Forest model closely match the patterns found during the exploratory data analysis in Part (c). In the EDA, BMI, chronic condition status, and age all showed clear associations with expenses—BMI and age had positive correlations, while persons with chronic problems had much higher median expenses. These identical predictors are near the top of the Random Forest importance ranking, indicating a high influence on claim severity.\
+EDA boxplots revealed significant separation between behavioral and historical factors, including daily_steps, smoker_ind, and prev_claims_ind. These factors also contribute to the model at a mid-level. Categorical factors such as region and plan_type showed weaker differences in the EDA and thus have reduced importance in the model.
+
+### Part (f): Reflecting on My predictive modelling journey
+
+After completing the entire predictive modelling workflow with tidymodels i can confidently say that this has helped me incredibly, learning in a practical strategy. Tidymodels is an excellent tool for real life implications.
+
+The task was both challenging and rewarding. Here are some of the challenges i encountered and how i resolved them:
+
+1\) Extracting the best hyperparameters:
+
+initially i used "*select_best(elastic_tuned, "rmse")*" to extract best hyperparameter of regularised regression model. I got the error *“... must be empty. Did you forget to name an argument?”*
+
+This happened because tidymodels had updated its API, and the metric now needs to be passed as a named argument. After reading the error carefully and checking the documentation, I corrected the code to *"select_best(elastic_tuned, metric = "rmse")"*
+
+This resolved the issue and taught me the importance of paying attention to subtle API changes, especially in actively developed packages like tidymodels.
+
+2\) Variable Importance:
+
+When i attempted to generate the variable importance, I faced an error *“No variable importance found. Please use ‘importance’ option when growing the forest.”*
+
+After researching i found out the random forest doesn't compute importance by default. So i specified the importance explicitly and re-run the tuning and fitting process. Then i was successful in extracting variable importance.
+
+3\) XGboost:
+
+While developing an additional model the XGBoost i used a tuning parameter named sample_size at first. But after receiving a warning i changed that to sample_prop which is more suitable for xgboost subsampling.
+
+These debugging experiences helped me gain a better grasp of how tidymodels procedures work behind the scenes. I learnt how to better comprehend error messages, track issues back to model specifications, and understand the value of reproducibility and consistency in machine learning processes. As a whole, the approach increased my confidence in creating, adjusting, and assessing predictive models in R.
